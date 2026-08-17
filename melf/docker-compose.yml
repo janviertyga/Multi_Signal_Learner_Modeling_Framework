@@ -1,0 +1,72 @@
+# Reproduces the deployment topology in Figure 3.8 (Section 3.5.7):
+# containerized API gateway / learner-modeling / recommendation services,
+# a PostgreSQL database server, and Redis for caching, sessions, and the
+# Celery task queue. An edge/CDN compression layer and USSD/SMS gateway
+# are out of scope for local docker-compose and would be added at the
+# REB-hosted staging/pilot deployment stage.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: melf
+      POSTGRES_USER: melf
+      POSTGRES_PASSWORD: melf
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U melf"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    command: >
+      sh -c "python manage.py migrate &&
+             gunicorn melf_core.wsgi:application --bind 0.0.0.0:8000 --workers 3"
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
+    environment:
+      - POSTGRES_HOST=db
+      - POSTGRES_DB=melf
+      - POSTGRES_USER=melf
+      - POSTGRES_PASSWORD=melf
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_TASK_ALWAYS_EAGER=False
+      - DJANGO_DEBUG=False
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  celery_worker:
+    build: .
+    command: celery -A melf_core worker --loglevel=info
+    volumes:
+      - .:/app
+    environment:
+      - POSTGRES_HOST=db
+      - POSTGRES_DB=melf
+      - POSTGRES_USER=melf
+      - POSTGRES_PASSWORD=melf
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_TASK_ALWAYS_EAGER=False
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

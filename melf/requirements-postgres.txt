@@ -1,0 +1,8 @@
+# Extra dependencies for PostgreSQL + production serving (Docker/pilot
+# deployment only — Section 3.6.2). NOT needed for local SQLite dev.
+# psycopg2-binary has no prebuilt wheel for every Python version on every
+# OS; if this fails to install locally, you almost certainly don't need
+# it — the app defaults to SQLite unless POSTGRES_HOST is set.
+-r requirements.txt
+psycopg2-binary==2.9.10
+gunicorn==23.0.0
